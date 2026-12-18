@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Environment, Lightformer, MeshTransmissionMaterial } from '@react-three/drei'
+import { Environment, Lightformer, MeshTransmissionMaterial, PerformanceMonitor } from '@react-three/drei'
 import * as THREE from 'three'
-import { spark, sparkTier } from './sparkState'
+import { lowerTier, spark, sparkTier, type SparkTier } from './sparkState'
 import { measureAnchors, poseAt } from './rig'
 import { glowTexture } from './textures'
 import { gsap, reducedMotion, ScrollTrigger, whenLenis } from '../lib/motion'
@@ -91,8 +91,9 @@ function Crystal({ tier, reduced }: { tier: 'high' | 'mid' | 'low'; reduced: boo
             backside={tier === 'high'} backsideThickness={0.35} color="#eef6ff" attenuationColor="#5cc4ff" attenuationDistance={2.4} envMapIntensity={1.8}
           />
         ) : (
-          // phones: no transmission pass — a dark, glossy blue glass that catches the studio light
-          <meshPhysicalMaterial color="#5a9cff" roughness={0.03} metalness={0.05} clearcoat={1} clearcoatRoughness={0.03} transparent opacity={0.38} envMapIntensity={2.6} emissive="#1A9FE8" emissiveIntensity={0.25} />
+          // slow GPUs: three's single-pass glass instead of the multi-sample one; still refracts the core
+          <meshPhysicalMaterial color="#9cc8ff" transmission={1} thickness={1.2} ior={1.62} roughness={0.05} clearcoat={1} clearcoatRoughness={0.03}
+            attenuationColor="#1a6fe8" attenuationDistance={1.1} envMapIntensity={1.8} />
         )}
       </mesh>
       <lineSegments geometry={edges}>
@@ -204,7 +205,8 @@ function Rig() {
 }
 
 export default function SparkStage() {
-  const tier = useMemo(sparkTier, [])
+  // starts from the device guess; steps down (never up) if the frame rate can't hold
+  const [tier, setTier] = useState<SparkTier>(sparkTier)
   const reduced = useMemo(reducedMotion, [])
 
   // the crystal assembles once the aperture has opened (or immediately on repeat/reduced)
@@ -227,6 +229,7 @@ export default function SparkStage() {
       eventSource={undefined}
       onCreated={() => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('spark-ready')))}
     >
+      <PerformanceMonitor ms={400} iterations={8} threshold={0.75} bounds={(hz) => (hz > 90 ? [50, 90] : [40, 60])} flipflops={2} onDecline={() => setTier(lowerTier)} />
       <Studio />
       <ambientLight intensity={0.25} />
       <Crystal tier={tier} reduced={reduced} />
